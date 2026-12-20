@@ -29,6 +29,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.fendi.app.R
+import com.fendi.app.BuildConfig
 
 /**
  * Template WebView generik — semua pengaturan dibaca dari BuildConfig,
