@@ -48,12 +48,12 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
 
-      - name: Build AAB release (ditandatangani kalau keystore ada)
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle bundleRelease --stacktrace
+     # - name: Build AAB release (ditandatangani kalau keystore ada)
+     #   env:
+         # KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+         # KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+         # KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        #run: gradle bundleRelease --stacktrace
 
       - name: Unggah APK debug
         uses: actions/upload-artifact@v4
