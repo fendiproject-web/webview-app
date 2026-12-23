@@ -141,6 +141,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (BuildConfig.USER_AGENT.isNotBlank()) {
             settings.userAgentString = BuildConfig.USER_AGENT
+        } else {
+            settings.userAgentString = settings.userAgentString.replace("; wv", "")
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -253,7 +255,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * Link yang dibuka DI LUAR WebView: telpon, email, WhatsApp, Telegram,
      * Play Store, dan semua link ke domain lain (bukan host di WEBVIEW_URL).
-     * Link ke host yang sama tetap dibuka di dalam WebView.
+     * Link ke host yang sama dan login Google tetap dibuka di dalam WebView.
      */
     private fun handleExternalUrl(url: String): Boolean {
         val uri = Uri.parse(url)
@@ -266,8 +268,17 @@ class MainActivity : AppCompatActivity() {
             uri.host?.lowercase() == "play.google.com" &&
             uri.path?.startsWith("/store") == true
 
-        val isInternal = uri.host?.lowercase() == configHost ||
-            (configHost != null && uri.host?.lowercase()?.endsWith(".$configHost") == true)
+        val host = uri.host?.lowercase()
+        val isGoogleAuth = host == "accounts.google.com" ||
+            host == "accounts.youtube.com" ||
+            host?.endsWith(".google.com") == true ||
+            host?.endsWith(".gstatic.com") == true ||
+            host?.endsWith(".googleapis.com") == true ||
+            host?.endsWith(".firebaseapp.com") == true
+
+        val isInternal = host == configHost ||
+            (configHost != null && host?.endsWith(".$configHost") == true) ||
+            isGoogleAuth
 
         if (scheme in externalSchemes || isExternalHost || (!isInternal && scheme in setOf("http", "https"))) {
             return try {
