@@ -1,6 +1,7 @@
 package com.miraipedia.app
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -11,11 +12,13 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
-import android.webkit.URLUtil
 import android.webkit.JavascriptInterface
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -29,23 +32,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.fendi.app.R
 import com.fendi.app.BuildConfig
+import com.fendi.app.R
 
 /**
  * Template WebView generik — semua pengaturan dibaca dari BuildConfig,
  * yang nilainya berasal dari app-config.properties di root proyek.
  * TIDAK ada link, nama situs, atau package yang di-hardcode di file ini.
- *
- * ATURAN STATUS BAR (wajib, permintaan pemilik):
- * - JANGAN fullscreen / immersive. Status bar Android WAJIB tetap
- *   kelihatan (jam, baterai, sinyal, notifikasi).
- * - JANGAN pakai FLAG_FULLSCREEN, SYSTEM_UI_FLAG_FULLSCREEN, atau
- *   WindowInsetsController yang menyembunyikan status bar.
- * - WebView mulai DI BAWAH status bar: root layout memakai
- *   android:fitsSystemWindows="true" (lihat activity_main.xml).
- * - Warna ikon status bar menyesuaikan tema (light/dark) — lihat
- *   setupStatusBar() di bawah dan STATUS_BAR_STYLE di config.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -55,6 +48,8 @@ class MainActivity : AppCompatActivity() {
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var errorShown = false
+    private var popupDialog: Dialog? = null
+    private var popupWebView: WebView? = null
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -74,7 +69,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // Status bar tetap kelihatan — tidak ada flag fullscreen di sini.
         setupStatusBar()
 
         webView = findViewById(R.id.webView)
@@ -89,7 +83,6 @@ class MainActivity : AppCompatActivity() {
             webView.loadUrl(BuildConfig.WEBVIEW_URL)
         }
         if (BuildConfig.ENABLE_SPLASH) {
-            // Sembunyikan splash paling lambat 3 detik, walau halaman lambat.
             Handler(Looper.getMainLooper()).postDelayed(
                 { splashView.visibility = View.GONE }, 3000
             )
@@ -98,21 +91,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Warna ikon status bar menyesuaikan tema.
-     * STATUS_BAR_STYLE dari config: "auto" (disarankan), "light", atau "dark".
-     * - light: latar status bar terang -> ikon GELAP (isAppearanceLightStatusBars = true)
-     * - dark:  latar status bar gelap  -> ikon TERANG (false)
-     * - auto:  ikut mode malam HP (siang = ikon gelap, malam = ikon terang)
-     * Status bar TIDAK pernah disembunyikan di sini.
-     */
     private fun setupStatusBar() {
         val isNight = (resources.configuration.uiMode
             and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val lightIcons = when (BuildConfig.STATUS_BAR_STYLE.lowercase()) {
             "light" -> true
             "dark" -> false
-            else -> !isNight // auto
+            else -> !isNight
         }
         WindowInsetsControllerCompat(window, window.decorView)
             .isAppearanceLightStatusBars = lightIcons
@@ -122,6 +107,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupWebView() {
         val settings: WebSettings = webView.settings
         settings.javaScriptEnabled = BuildConfig.ENABLE_JAVASCRIPT
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.setSupportMultipleWindows(true)
         settings.domStorageEnabled = BuildConfig.ENABLE_DOM_STORAGE
         settings.databaseEnabled = BuildConfig.ENABLE_DOM_STORAGE
         settings.setSupportZoom(BuildConfig.ENABLE_ZOOM)
@@ -147,8 +134,6 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
-        // Bridge untuk tombol "Coba lagi" di halaman offline:
-        // memuat ulang website asli, bukan halaman offline itu sendiri.
         webView.addJavascriptInterface(object {
             @JavascriptInterface
             fun retry() {
@@ -190,14 +175,72 @@ class MainActivity : AppCompatActivity() {
                     errorShown = true
                     swipeRefresh.isRefreshing = false
                     splashView.visibility = View.GONE
-                    // Halaman offline generik (tanpa nama situs tertentu).
                     view?.loadUrl("file:///android_asset/offline.html")
                 }
             }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
-            // Upload file (input type=file di website).
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val newWebView = WebView(this@MainActivity).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.setSupportMultipleWindows(true)
+                    settings.userAgentString = webView.settings.userAgentString
+                }
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(newWebView, true)
+
+                val dialog = Dialog(this@MainActivity, android.R.style.Theme_DeviceDefault_Light_NoActionBar).apply {
+                    setContentView(
+                        newWebView,
+                        ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    setOnDismissListener {
+                        popupWebView?.destroy()
+                        popupWebView = null
+                        popupDialog = null
+                    }
+                }
+
+                newWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        return false
+                    }
+                }
+
+                newWebView.webChromeClient = object : WebChromeClient() {
+                    override fun onCloseWindow(window: WebView?) {
+                        dialog.dismiss()
+                    }
+                }
+
+                popupWebView = newWebView
+                popupDialog = dialog
+                dialog.show()
+
+                val transport = resultMsg?.obj as? WebView.WebViewTransport
+                transport?.webView = newWebView
+                resultMsg?.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                popupDialog?.dismiss()
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -252,11 +295,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Link yang dibuka DI LUAR WebView: telpon, email, WhatsApp, Telegram,
-     * Play Store, dan semua link ke domain lain (bukan host di WEBVIEW_URL).
-     * Link ke host yang sama dan login Google tetap dibuka di dalam WebView.
-     */
     private fun handleExternalUrl(url: String): Boolean {
         val uri = Uri.parse(url)
         val scheme = uri.scheme?.lowercase() ?: return false
@@ -265,8 +303,7 @@ class MainActivity : AppCompatActivity() {
         val externalSchemes = setOf("tel", "mailto", "sms", "whatsapp", "tg", "market", "intent")
         val externalHosts = setOf("wa.me", "api.whatsapp.com", "t.me", "telegram.me")
         val isExternalHost = uri.host?.lowercase() in externalHosts ||
-            uri.host?.lowercase() == "play.google.com" &&
-            uri.path?.startsWith("/store") == true
+            (uri.host?.lowercase() == "play.google.com" && uri.path?.startsWith("/store") == true)
 
         val host = uri.host?.lowercase()
         val isGoogleAuth = host == "accounts.google.com" ||
@@ -293,21 +330,15 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
-        return false // muat di dalam WebView
+        return false
     }
 
     private fun setupPullToRefresh() {
         swipeRefresh.isEnabled = BuildConfig.ENABLE_PULL_TO_REFRESH
-        // PENTING: refresh hanya boleh jalan kalau WebView sudah mentok di
-        // paling atas. Tanpa ini, SwipeRefreshLayout merebut gesture scroll
-        // ke atas di tengah halaman, sehingga mau scroll balik ke atas
-        // malah jadi refresh terus.
         swipeRefresh.setOnChildScrollUpCallback { _, _ ->
             webView.canScrollVertically(-1)
         }
         swipeRefresh.setOnRefreshListener {
-            // Kalau yang tampil halaman offline, reload harus kembali ke
-            // website asli, bukan memuat ulang halaman offline itu sendiri.
             if (webView.url?.startsWith("file:///android_asset/offline.html") == true) {
                 errorShown = false
                 webView.loadUrl(BuildConfig.WEBVIEW_URL)
@@ -320,7 +351,14 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackButton() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                if (popupDialog?.isShowing == true) {
+                    if (popupWebView?.canGoBack() == true) popupWebView?.goBack()
+                    else popupDialog?.dismiss()
+                } else if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    finish()
+                }
             }
         })
     }
