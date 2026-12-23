@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.USER_AGENT.isNotBlank()) {
             settings.userAgentString = BuildConfig.USER_AGENT
         } else {
-            settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Redmi Note 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
